@@ -1,0 +1,56 @@
+import { NextResponse } from "next/server";
+import { isInterval } from "@/lib/intervals";
+import { getDirectory, lookupSymbol } from "@/lib/listings";
+import { PriceError, loadCandles } from "@/lib/yahoo";
+
+export async function GET(request: Request) {
+  const params = new URL(request.url).searchParams;
+  const symbol = params.get("symbol") ?? "";
+  const intervalParam = params.get("interval") ?? "1D";
+  const beforeParam = params.get("before");
+
+  if (!isInterval(intervalParam)) {
+    return NextResponse.json({ error: "That interval is not available." }, { status: 400 });
+  }
+
+  let before: number | null = null;
+  if (beforeParam != null && beforeParam !== "") {
+    before = Number(beforeParam);
+    if (!Number.isFinite(before)) {
+      return NextResponse.json({ error: "That history cursor is not valid." }, { status: 400 });
+    }
+  }
+
+  try {
+    const directory = await getDirectory();
+    const found = lookupSymbol(directory, symbol);
+    if (!found.ok) {
+      return NextResponse.json({ error: found.message }, { status: 400 });
+    }
+    const page = await loadCandles(found.listing, intervalParam, before);
+    return NextResponse.json(
+      {
+        symbol: found.listing.symbol,
+        name: page.longName || found.listing.name,
+        exchange: found.listing.exchange,
+        kind: found.listing.kind,
+        interval: intervalParam,
+        hasMore: page.hasMore,
+        candles: page.candles,
+      },
+      {
+        headers: {
+          "Cache-Control": "public, s-maxage=20, stale-while-revalidate=40",
+        },
+      },
+    );
+  } catch (error) {
+    if (error instanceof PriceError) {
+      return NextResponse.json({ error: error.message }, { status: error.status });
+    }
+    const message = error instanceof Error ? error.message : "Price data is unavailable right now.";
+    const status = /listing directory/i.test(message) ? 503 : 502;
+    console.error(error);
+    return NextResponse.json({ error: message }, { status });
+  }
+}
