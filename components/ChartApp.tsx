@@ -319,6 +319,11 @@ function applyTheme(next: "light" | "dark") {
   root.dataset.theme = next;
   root.style.colorScheme = next;
   root.classList.toggle("dark", next === "dark");
+  const themeColor = next === "dark" ? "#000000" : "#ffffff";
+  for (const meta of document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]')) {
+    meta.content = themeColor;
+    meta.removeAttribute("media");
+  }
   try {
     localStorage.setItem("theme", next);
   } catch {
