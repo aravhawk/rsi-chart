@@ -1,12 +1,17 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { Moon, Sun } from "lucide-react";
 import { prepareBars, mergeCandles } from "@/lib/aggregate";
 import { findRsiDivergences } from "@/lib/divergence";
 import { INTERVALS, isInterval } from "@/lib/intervals";
 import { normalizeInput } from "@/lib/listings";
 import { wilderRsi } from "@/lib/rsi";
 import type { Candle, IntervalId } from "@/lib/types";
+import { Button } from "./ui/button";
+import { Input } from "./ui/input";
+import { SegmentedControl, SegmentedControlItem } from "./ui/segmented-control";
+import { Switch } from "./ui/switch";
 import { PriceChart } from "./PriceChart";
 
 function initialSelection(): { symbol: string; interval: IntervalId } {
@@ -46,6 +51,9 @@ export function ChartApp() {
   const [meta, setMeta] = useState<QuoteMeta | null>(null);
   const [raw, setRaw] = useState<Candle[]>([]);
   const [hasMore, setHasMore] = useState(false);
+  const [theme, setTheme] = useState<"light" | "dark">(() =>
+    document.documentElement.dataset.theme === "dark" ? "dark" : "light",
+  );
 
   const rawRef = useRef(raw);
   const hasMoreRef = useRef(hasMore);
@@ -164,48 +172,59 @@ export function ChartApp() {
   }
 
   return (
-    <div className="app">
-      <header className="toolbar">
-        <div className="brand-row">
-          <div className="brand">
-            <div className="wordmark">Field</div>
-            <div className="tag">US stocks and ETFs</div>
-          </div>
-          <button type="button" className="theme-toggle" onClick={toggleTheme} aria-label="Toggle color theme">
-            <Sun />
-            <Moon />
-          </button>
-        </div>
-
-        <form className="symbol-row" onSubmit={submit}>
-          <label className="sr-only" htmlFor="ticker">
-            Ticker
-          </label>
-          <input
-            id="ticker"
-            value={draft}
-            onChange={(event) => setDraft(event.target.value)}
-            spellCheck={false}
-            autoCapitalize="characters"
-            autoCorrect="off"
-            maxLength={16}
-            placeholder="AAPL"
-            enterKeyHint="go"
-          />
-          <button type="submit" className="go">
-            Chart
-          </button>
+    <div className="desk">
+      <header className="rail">
+        <div className="rail-main">
+          <div className="mark">Field</div>
+          <form className="symbol-form" onSubmit={submit}>
+            <label className="sr-only" htmlFor="ticker">
+              Ticker
+            </label>
+            <Input
+              id="ticker"
+              className="ticker"
+              size="lg"
+              value={draft}
+              onChange={(event) => setDraft(event.target.value)}
+              spellCheck={false}
+              autoCapitalize="characters"
+              autoCorrect="off"
+              maxLength={16}
+              placeholder="AAPL"
+              enterKeyHint="go"
+            />
+            <Button type="submit" size="lg" className="chart-go">
+              Chart
+            </Button>
+          </form>
           <div className="identity">
             {meta ? (
               <>
                 <span className="name">{meta.name}</span>
-                <span className="exchange">{meta.exchange}</span>
+                <span className="exchange">
+                  {meta.exchange}
+                  <span className="kind">{meta.kind === "etf" ? "ETF" : "Stock"}</span>
+                </span>
               </>
             ) : loading ? (
               <span className="exchange">Checking the listing…</span>
             ) : null}
           </div>
-        </form>
+          <Button
+            type="button"
+            variant="outline"
+            size="icon"
+            className="theme-toggle"
+            onClick={() => {
+              const next = theme === "dark" ? "light" : "dark";
+              applyTheme(next);
+              setTheme(next);
+            }}
+            aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
+          >
+            {theme === "dark" ? <Sun size={18} strokeWidth={1.75} /> : <Moon size={18} strokeWidth={1.75} />}
+          </Button>
+        </div>
 
         {error ? (
           <p className="banner" role="alert">
@@ -213,58 +232,67 @@ export function ChartApp() {
           </p>
         ) : null}
 
-        <div className="control-row">
-          <div className="segments" role="group" aria-label="Interval">
-            {INTERVALS.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                aria-pressed={item.id === interval}
-                onClick={() => {
-                  if (item.id !== interval) begin(symbol, item.id);
-                }}
-              >
-                {item.label}
-              </button>
-            ))}
+        <div className="rail-controls">
+          <div className="interval-scroll">
+            <SegmentedControl role="group" aria-label="Interval" className="interval-control" size="lg">
+              {INTERVALS.map((item) => (
+                <SegmentedControlItem
+                  key={item.id}
+                  data-checked={item.id === interval ? "" : undefined}
+                  aria-pressed={item.id === interval}
+                  onClick={() => {
+                    if (item.id !== interval) begin(symbol, item.id);
+                  }}
+                >
+                  {item.label}
+                </SegmentedControlItem>
+              ))}
+            </SegmentedControl>
           </div>
-          <label className="rsi-field">
-            RSI
-            <input
-              type="number"
-              min={2}
-              max={100}
-              step={1}
-              value={rsiPeriod}
-              aria-label="RSI period"
-              onChange={(event) => {
-                const next = Number(event.target.value);
-                if (Number.isInteger(next) && next >= 2 && next <= 100) setRsiPeriod(next);
-              }}
-            />
-          </label>
-          <button
-            type="button"
-            className="pill"
-            aria-pressed={intraday && extended}
-            disabled={!intraday}
-            onClick={() => setExtended((value) => !value)}
-          >
-            Extended hours
-          </button>
-          <button
-            type="button"
-            className="pill"
-            aria-pressed={showDivergences}
-            onClick={() => setShowDivergences((value) => !value)}
-          >
-            Divergences
-          </button>
+          <div className="rail-options">
+            <label className="rsi-field">
+              <span>RSI</span>
+              <Input
+                className="rsi-input"
+                size="lg"
+                type="number"
+                min={2}
+                max={100}
+                step={1}
+                value={rsiPeriod}
+                aria-label="RSI period"
+                onChange={(event) => {
+                  const next = Number(event.target.value);
+                  if (Number.isInteger(next) && next >= 2 && next <= 100) setRsiPeriod(next);
+                }}
+              />
+            </label>
+            <div className="switch-row">
+              <label className={`switch-field${intraday ? "" : " is-disabled"}`}>
+                <Switch
+                  checked={intraday && extended}
+                  disabled={!intraday}
+                  onCheckedChange={(checked) => setExtended(checked)}
+                />
+                <span>Extended hours</span>
+              </label>
+              <label className="switch-field">
+                <Switch checked={showDivergences} onCheckedChange={(checked) => setShowDivergences(checked)} />
+                <span>Divergences</span>
+              </label>
+            </div>
+          </div>
         </div>
         <p className="note">
           {spec.note} Prices are split-adjusted.
           {loadingOlder ? " Loading earlier bars…" : ""}
           {olderNote ? ` ${olderNote}` : ""}
+          <span className="credit-sep" aria-hidden="true">
+            ·
+          </span>
+          <a className="credit" href="https://www.tradingview.com/" target="_blank" rel="noreferrer">
+            TradingView
+          </a>
         </p>
       </header>
 
@@ -286,32 +314,14 @@ export function ChartApp() {
   );
 }
 
-function toggleTheme() {
+function applyTheme(next: "light" | "dark") {
   const root = document.documentElement;
-  const current = root.dataset.theme === "dark" ? "dark" : "light";
-  const next = current === "dark" ? "light" : "dark";
   root.dataset.theme = next;
   root.style.colorScheme = next;
+  root.classList.toggle("dark", next === "dark");
   try {
     localStorage.setItem("theme", next);
   } catch {
     /* private mode */
   }
-}
-
-function Sun() {
-  return (
-    <svg className="icon-sun" viewBox="0 0 24 24" aria-hidden="true">
-      <circle cx="12" cy="12" r="4" />
-      <path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5 5l1.6 1.6M17.4 17.4 19 19M19 5l-1.6 1.6M6.6 17.4 5 19" />
-    </svg>
-  );
-}
-
-function Moon() {
-  return (
-    <svg className="icon-moon" viewBox="0 0 24 24" aria-hidden="true">
-      <path d="M15.5 3.2a8.2 8.2 0 1 0 5.3 14.2A8.4 8.4 0 0 1 15.5 3.2Z" />
-    </svg>
-  );
 }

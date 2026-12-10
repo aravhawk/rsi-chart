@@ -42,6 +42,7 @@ type Palette = OverlayColors & {
   rsi: string;
   cross: string;
   level: string;
+  mono: string;
 };
 
 type Model = {
@@ -72,11 +73,11 @@ function palette(): Palette {
   const style = getComputedStyle(document.documentElement);
   const pick = (name: string) => style.getPropertyValue(name).trim();
   return {
-    bg: pick("--bg"),
-    ink: pick("--ink"),
-    muted: pick("--muted"),
-    grid: pick("--grid"),
-    line: pick("--line"),
+    bg: pick("--plot"),
+    ink: pick("--plot-ink"),
+    muted: pick("--plot-muted"),
+    grid: pick("--plot-grid"),
+    line: pick("--plot-line"),
     up: pick("--up"),
     down: pick("--down"),
     upSoft: pick("--up-soft"),
@@ -87,6 +88,7 @@ function palette(): Palette {
     level: pick("--level"),
     bull: pick("--up"),
     bear: pick("--down"),
+    mono: pick("--font-mono"),
   };
 }
 
@@ -147,8 +149,9 @@ export function PriceChart({
       layout: {
         background: { type: ColorType.Solid, color: colors.bg },
         textColor: colors.muted,
-        fontFamily: getComputedStyle(document.body).fontFamily,
-        fontSize: 12,
+        fontFamily: colors.mono,
+        fontSize: 11,
+        attributionLogo: false,
         panes: {
           enableResize: true,
           separatorColor: colors.line,
@@ -320,6 +323,8 @@ export function PriceChart({
         layout: {
           background: { type: ColorType.Solid, color: next.bg },
           textColor: next.muted,
+          fontFamily: next.mono,
+          fontSize: 11,
           panes: { separatorColor: next.line, separatorHoverColor: next.muted },
         },
         grid: {
@@ -409,30 +414,39 @@ export function PriceChart({
 
   return (
     <div className="chart-frame">
+      <div className="quote">
+        {active ? (
+          <>
+            <span className="quote-time">{formatBarTime(active.time, interval)}</span>
+            <span className="ohlc">
+              <span>
+                <b>O</b>
+                {formatPrice(active.open)}
+              </span>
+              <span>
+                <b>H</b>
+                {formatPrice(active.high)}
+              </span>
+              <span>
+                <b>L</b>
+                {formatPrice(active.low)}
+              </span>
+              <span className={rising ? "up" : "down"}>
+                <b>C</b>
+                {formatPrice(active.close)}
+              </span>
+              <span>
+                <b>RSI</b>
+                {formatRsi(active.rsi)}
+              </span>
+              {session ? <span className="session-tag">{session}</span> : null}
+            </span>
+          </>
+        ) : (
+          <span className="quote-time">&nbsp;</span>
+        )}
+      </div>
       <div ref={containerRef} className="chart-canvas" />
-      {active ? (
-        <div className="legend">
-          <div className="legend-time">{formatBarTime(active.time, interval)}</div>
-          <div className="ohlc">
-            <span>
-              <b>O</b> {formatPrice(active.open)}
-            </span>
-            <span>
-              <b>H</b> {formatPrice(active.high)}
-            </span>
-            <span>
-              <b>L</b> {formatPrice(active.low)}
-            </span>
-            <span className={rising ? "up" : "down"}>
-              <b>C</b> {formatPrice(active.close)}
-            </span>
-            <span>
-              <b>RSI</b> {formatRsi(active.rsi)}
-            </span>
-            {session ? <span className="session-tag">{session}</span> : null}
-          </div>
-        </div>
-      ) : null}
     </div>
   );
 }
