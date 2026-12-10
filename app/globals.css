@@ -32,8 +32,11 @@
   --plot-muted: #666666;
   --plot-grid: rgba(0, 0, 0, 0.06);
   --plot-line: #eaeaea;
-  --extended: #8a8a8a;
-  --rsi: #404040;
+  --up: #0f7a49;
+  --down: #c4473d;
+  --up-soft: rgba(15, 122, 73, 0.42);
+  --down-soft: rgba(196, 71, 61, 0.4);
+  --rsi: #3e5f78;
   --shade: rgba(0, 0, 0, 0.045);
   --cross: rgba(0, 0, 0, 0.35);
   --level: rgba(0, 0, 0, 0.22);
@@ -78,8 +81,11 @@
   --plot-muted: #8f8f8f;
   --plot-grid: rgba(255, 255, 255, 0.08);
   --plot-line: #2e2e2e;
-  --extended: #8a8a8a;
-  --rsi: #c2c2c2;
+  --up: #3cba84;
+  --down: #e36d64;
+  --up-soft: rgba(60, 186, 132, 0.5);
+  --down-soft: rgba(227, 109, 100, 0.48);
+  --rsi: #9eb6c9;
   --shade: rgba(255, 255, 255, 0.05);
   --cross: rgba(255, 255, 255, 0.4);
   --level: rgba(255, 255, 255, 0.28);
@@ -401,7 +407,10 @@ button:disabled, [data-disabled] { cursor: default; }
   color: var(--plot-muted);
 }
 
-.ohlc .close { font-weight: 600; color: var(--foreground); }
+.ohlc .up, .ohlc .down { font-weight: 600; }
+
+.up { color: var(--up); }
+.down { color: var(--down); }
 
 .session-tag { color: var(--plot-muted); }
 

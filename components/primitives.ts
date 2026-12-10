@@ -149,12 +149,10 @@ class DivergenceRenderer implements IPrimitivePaneRenderer {
         ctx.strokeStyle = color;
         ctx.fillStyle = color;
         ctx.lineWidth = Math.max(1, 1.25 * hr);
-        ctx.setLineDash(segment.kind === "bearish" ? [4 * hr, 3 * hr] : []);
         ctx.beginPath();
         ctx.moveTo(x1 * hr, y1 * vr);
         ctx.lineTo(x2 * hr, y2 * vr);
         ctx.stroke();
-        ctx.setLineDash([]);
         for (const [x, y] of [
           [x1, y1],
           [x2, y2],

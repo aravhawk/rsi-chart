@@ -35,7 +35,10 @@ type Palette = OverlayColors & {
   muted: string;
   grid: string;
   line: string;
-  extended: string;
+  up: string;
+  down: string;
+  upSoft: string;
+  downSoft: string;
   rsi: string;
   cross: string;
   level: string;
@@ -75,13 +78,16 @@ function palette(): Palette {
     muted: pick("--plot-muted"),
     grid: pick("--plot-grid"),
     line: pick("--plot-line"),
-    extended: pick("--extended"),
+    up: pick("--up"),
+    down: pick("--down"),
+    upSoft: pick("--up-soft"),
+    downSoft: pick("--down-soft"),
     rsi: pick("--rsi"),
     shade: pick("--shade"),
     cross: pick("--cross"),
     level: pick("--level"),
-    bull: pick("--plot-ink"),
-    bear: pick("--plot-ink"),
+    bull: pick("--up"),
+    bear: pick("--down"),
     mono: pick("--font-mono"),
   };
 }
@@ -98,18 +104,16 @@ function tickKind(type: TickMarkType): "year" | "month" | "day" | "time" {
 }
 
 function candlePoint(candle: Candle, colors: Palette) {
-  const rising = candle.close >= candle.open;
-  const ink = candle.session === "regular" ? colors.ink : colors.extended;
-  return {
+  const point = {
     time: candle.time as UTCTimestamp,
     open: candle.open,
     high: candle.high,
     low: candle.low,
     close: candle.close,
-    color: rising ? colors.bg : ink,
-    borderColor: ink,
-    wickColor: ink,
   };
+  if (candle.session === "regular") return point;
+  const color = candle.close >= candle.open ? colors.upSoft : colors.downSoft;
+  return { ...point, color, wickColor: color, borderColor: color };
 }
 
 export function PriceChart({
@@ -200,13 +204,11 @@ export function PriceChart({
     const candleSeries = chart.addSeries(
       CandlestickSeries,
       {
-        upColor: colors.bg,
-        downColor: colors.ink,
-        borderUpColor: colors.ink,
-        borderDownColor: colors.ink,
-        wickUpColor: colors.ink,
-        wickDownColor: colors.ink,
-        borderVisible: true,
+        upColor: colors.up,
+        downColor: colors.down,
+        wickUpColor: colors.up,
+        wickDownColor: colors.down,
+        borderVisible: false,
         priceLineVisible: false,
         lastValueVisible: true,
       },
@@ -337,13 +339,10 @@ export function PriceChart({
         timeScale: { borderColor: next.line },
       });
       candleSeries.applyOptions({
-        upColor: next.bg,
-        downColor: next.ink,
-        borderUpColor: next.ink,
-        borderDownColor: next.ink,
-        wickUpColor: next.ink,
-        wickDownColor: next.ink,
-        borderVisible: true,
+        upColor: next.up,
+        downColor: next.down,
+        wickUpColor: next.up,
+        wickDownColor: next.down,
       });
       rsiSeries.applyOptions({ color: next.rsi });
       for (const line of levelLines) line.applyOptions({ color: next.level });
@@ -411,6 +410,7 @@ export function PriceChart({
   const hovered = hover && candles.some((candle) => candle.time === hover.time) ? hover : null;
   const active = hovered ?? lastPoint(candles, rsi);
   const session = active ? sessionLabel(active.session, interval) : null;
+  const rising = active ? active.close >= active.open : true;
   return (
     <div className="chart-frame">
       <div className="quote">
@@ -430,7 +430,7 @@ export function PriceChart({
                 <b>L</b>
                 {formatPrice(active.low)}
               </span>
-              <span className="close">
+              <span className={rising ? "up" : "down"}>
                 <b>C</b>
                 {formatPrice(active.close)}
               </span>
