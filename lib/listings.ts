@@ -1,9 +1,5 @@
 import type { Listing, ListingKind } from "./types";
 
-const NASDAQ_URL = "https://www.nasdaqtrader.com/dynamic/SymDir/nasdaqlisted.txt";
-const OTHER_URL = "https://www.nasdaqtrader.com/dynamic/SymDir/otherlisted.txt";
-const TTL_MS = 12 * 60 * 60 * 1000;
-
 const NASDAQ_MARKET: Record<string, string> = {
   Q: "Nasdaq Global Select",
   G: "Nasdaq Global",
@@ -40,8 +36,6 @@ const REJECTION_LABEL: Record<RejectionKind, string> = {
   bond: "a bond",
   "when-issued": "a when-issued contract",
 };
-
-let cache: { at: number; directory: Directory } | null = null;
 
 export function normalizeInput(raw: string): string {
   return raw.trim().toUpperCase().replace(/\s+/g, "").replace(/\//g, ".");
@@ -185,30 +179,3 @@ function notListedMessage(symbol: string): string {
   return `${symbol} is not a US-listed stock or ETF. ${why}`;
 }
 
-export async function getDirectory(): Promise<Directory> {
-  if (cache && Date.now() - cache.at < TTL_MS) return cache.directory;
-  const headers = { "User-Agent": "Mozilla/5.0", Accept: "text/plain" };
-  let nasdaq: Response;
-  let other: Response;
-  try {
-    [nasdaq, other] = await Promise.all([
-      fetch(NASDAQ_URL, { headers, cache: "no-store" }),
-      fetch(OTHER_URL, { headers, cache: "no-store" }),
-    ]);
-  } catch {
-    throw new Error("The US listing directory could not be loaded. Try again in a moment.");
-  }
-  if (!nasdaq.ok || !other.ok) {
-    throw new Error("The US listing directory could not be loaded. Try again in a moment.");
-  }
-  const directory = parseDirectory(await nasdaq.text(), await other.text());
-  if (directory.byAlias.size < 1000) {
-    throw new Error("The US listing directory came back incomplete. Try again in a moment.");
-  }
-  cache = { at: Date.now(), directory };
-  return directory;
-}
-
-export function clearDirectoryCache(): void {
-  cache = null;
-}

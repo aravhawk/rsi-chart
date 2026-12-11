@@ -2,6 +2,8 @@
   "name": "field",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT",
+  "description": "Candlestick charts for US stocks and ETFs, with Wilder RSI, regular divergences, and extended hours.",
   "scripts": {
     "dev": "next dev",
     "build": "next build",

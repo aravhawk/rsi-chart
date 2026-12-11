@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import { Moon, Sun } from "lucide-react";
 import { prepareBars, mergeCandles } from "@/lib/aggregate";
 import { findRsiDivergences } from "@/lib/divergence";
-import { INTERVALS, isInterval } from "@/lib/intervals";
+import { INTERVALS } from "@/lib/intervals";
 import { normalizeInput } from "@/lib/listings";
 import { wilderRsi } from "@/lib/rsi";
 import type { Candle, IntervalId } from "@/lib/types";
@@ -14,14 +14,18 @@ import { SegmentedControl, SegmentedControlItem } from "./ui/segmented-control";
 import { Switch } from "./ui/switch";
 import { PriceChart } from "./PriceChart";
 
-function initialSelection(): { symbol: string; interval: IntervalId } {
-  const params = new URLSearchParams(window.location.search);
-  const requested = normalizeInput(params.get("symbol") || "AAPL");
-  const intervalParam = params.get("interval");
-  return {
-    symbol: requested || "AAPL",
-    interval: intervalParam && isInterval(intervalParam) ? intervalParam : "1D",
-  };
+const EXTENDED_KEY = "extended-hours";
+
+function readExtended(initial: boolean | null): boolean {
+  if (initial != null) return initial;
+  if (typeof window === "undefined") return true;
+  try {
+    const stored = localStorage.getItem(EXTENDED_KEY);
+    if (stored === "0" || stored === "1") return stored === "1";
+  } catch {
+    /* private mode */
+  }
+  return true;
 }
 
 type QuoteMeta = {
@@ -36,12 +40,18 @@ type CandleResponse = QuoteMeta & {
   candles: Candle[];
 };
 
-export function ChartApp() {
-  const [selection] = useState(initialSelection);
-  const [draft, setDraft] = useState(selection.symbol);
-  const [symbol, setSymbol] = useState(selection.symbol);
-  const [interval, setInterval] = useState<IntervalId>(selection.interval);
-  const [extended, setExtended] = useState(false);
+type ChartAppProps = {
+  initialSymbol: string;
+  initialInterval: IntervalId;
+  /** Null when the URL does not say, so a saved preference can apply after hydration. */
+  initialExtended: boolean | null;
+};
+
+export function ChartApp({ initialSymbol, initialInterval, initialExtended }: ChartAppProps) {
+  const [draft, setDraft] = useState(initialSymbol);
+  const [symbol, setSymbol] = useState(initialSymbol);
+  const [interval, setInterval] = useState<IntervalId>(initialInterval);
+  const [extended, setExtended] = useState(() => readExtended(initialExtended));
   const [showDivergences, setShowDivergences] = useState(true);
   const [rsiPeriod, setRsiPeriod] = useState(14);
   const [loading, setLoading] = useState(true);
@@ -69,8 +79,9 @@ export function ChartApp() {
     const url = new URL(window.location.href);
     url.searchParams.set("symbol", symbol);
     url.searchParams.set("interval", interval);
+    url.searchParams.set("extended", extended ? "1" : "0");
     window.history.replaceState(null, "", url);
-  }, [symbol, interval]);
+  }, [symbol, interval, extended]);
 
   useEffect(() => {
     const gen = ++generation.current;
@@ -268,11 +279,18 @@ export function ChartApp() {
               />
             </label>
             <div className="switch-row">
-              <label className={`switch-field${intraday ? "" : " is-disabled"}`}>
+              <label className="switch-field">
                 <Switch
-                  checked={intraday && extended}
-                  disabled={!intraday}
-                  onCheckedChange={(checked) => setExtended(checked)}
+                  checked={extended}
+                  onCheckedChange={(checked) => {
+                    setExtended(checked);
+                    try {
+                      localStorage.setItem(EXTENDED_KEY, checked ? "1" : "0");
+                    } catch {
+                      /* private mode */
+                    }
+                    if (checked && !intraday) begin(symbol, "1h");
+                  }}
                 />
                 <span>Extended hours</span>
               </label>
@@ -285,6 +303,13 @@ export function ChartApp() {
         </div>
         <p className="note">
           {spec.note} Prices are split-adjusted.
+          {intraday
+            ? extended
+              ? " Pre-market (4:00–9:30 ET) and after-hours (16:00–20:00 ET) are included."
+              : " Showing the regular session only, 9:30–16:00 ET."
+            : extended
+              ? " Extended hours are included on the 1m, 5m, 15m, 1h, and 4h charts."
+              : " Extended hours are off. Turn them on to open the 1-hour chart with pre-market and after-hours."}
           {loadingOlder ? " Loading earlier bars…" : ""}
           {olderNote ? ` ${olderNote}` : ""}
           <span className="credit-sep" aria-hidden="true">

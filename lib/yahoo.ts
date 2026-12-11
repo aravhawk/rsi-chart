@@ -99,7 +99,7 @@ async function fetchChart(
       const response = await fetch(url, {
         headers: { "User-Agent": USER_AGENT, Accept: "application/json" },
         cache: "no-store",
-        signal: AbortSignal.timeout(20_000),
+        signal: AbortSignal.timeout(12_000),
       });
       const text = await response.text();
       let payload: YahooPayload;

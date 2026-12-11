@@ -1,7 +1,10 @@
 import { NextResponse } from "next/server";
 import { isInterval } from "@/lib/intervals";
-import { getDirectory, lookupSymbol } from "@/lib/listings";
+import { getDirectory } from "@/lib/directory";
+import { lookupSymbol } from "@/lib/listings";
 import { PriceError, loadCandles } from "@/lib/yahoo";
+
+export const maxDuration = 30;
 
 export async function GET(request: Request) {
   const params = new URL(request.url).searchParams;
