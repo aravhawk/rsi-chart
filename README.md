@@ -24,12 +24,12 @@ The canvas is [TradingView Lightweight Charts](https://www.tradingview.com/light
 ## Run it locally
 
 ```bash
-npm install
-npm test
-npm run dev
+pnpm install --frozen-lockfile
+pnpm test
+pnpm dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000). `npm run build` is the production build Vercel runs. There are no environment variables and no API keys. Quotes come from Yahoo Finance’s chart endpoint, and the symbol list comes from Nasdaq Trader’s public files.
+Open [http://localhost:3000](http://localhost:3000). `pnpm build` is the production build Vercel runs. There are no environment variables and no API keys. Quotes come from Yahoo Finance’s chart endpoint, and the symbol list comes from Nasdaq Trader’s public files.
 
 ## Deploy on Vercel
 
