@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Moon, Sun } from "lucide-react";
-import { prepareBars, mergeCandles } from "@/lib/aggregate";
+import { prepareBars, mergeCandles, refreshCandles } from "@/lib/aggregate";
 import { findRsiDivergences } from "@/lib/divergence";
 import { INTERVALS } from "@/lib/intervals";
 import { normalizeInput } from "@/lib/listings";
@@ -36,6 +36,7 @@ type QuoteMeta = {
 };
 
 type CandleResponse = QuoteMeta & {
+  marketTime?: number;
   hasMore: boolean;
   candles: Candle[];
 };
@@ -54,6 +55,8 @@ export function ChartApp({ initialSymbol, initialInterval, initialExtended }: Ch
   const [extended, setExtended] = useState(() => readExtended(initialExtended));
   const [showDivergences, setShowDivergences] = useState(true);
   const [rsiPeriod, setRsiPeriod] = useState(14);
+  const [marketTime, setMarketTime] = useState<number>();
+  const [stale, setStale] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [olderNote, setOlderNote] = useState<string | null>(null);
@@ -87,28 +90,56 @@ export function ChartApp({ initialSymbol, initialInterval, initialExtended }: Ch
     const gen = ++generation.current;
     const controller = new AbortController();
     const params = new URLSearchParams({ symbol, interval });
-    fetch(`/api/candles?${params}`, { signal: controller.signal })
-      .then(async (response) => {
+    let timer: number | undefined;
+    let busy = false;
+    let loaded = false;
+    let lastSuccess = 0;
+
+    async function refresh() {
+      window.clearTimeout(timer);
+      if (busy || document.hidden || controller.signal.aborted) return;
+      busy = true;
+      const recent = loaded && Date.now() - lastSuccess < 86400_000;
+      if (recent) params.set("recent", "1");
+      else params.delete("recent");
+      try {
+        const response = await fetch(`/api/candles?${params}`, {
+          signal: controller.signal,
+          cache: "no-store",
+        });
         const body = (await response.json()) as CandleResponse & { error?: string };
         if (!response.ok) throw new Error(body.error || "The chart could not be loaded.");
-        return body;
-      })
-      .then((body) => {
-        if (gen !== generation.current) return;
-        setMeta({ symbol: body.symbol, name: body.name, exchange: body.exchange, kind: body.kind });
-        setRaw(body.candles);
-        setHasMore(body.hasMore);
-      })
-      .catch((reason: unknown) => {
-        if (reason instanceof DOMException && reason.name === "AbortError") return;
-        if (gen !== generation.current) return;
-        setError(reason instanceof Error ? reason.message : "The chart could not be loaded.");
-      })
-      .finally(() => {
-        if (gen === generation.current) setLoading(false);
-      });
+        if (controller.signal.aborted || gen !== generation.current) return;
+        if (!loaded) {
+          setMeta({ symbol: body.symbol, name: body.name, exchange: body.exchange, kind: body.kind });
+          setHasMore(body.hasMore);
+        }
+        setRaw((current) => refreshCandles(current, body.candles));
+        setMarketTime(body.marketTime);
+        setStale(false);
+        setError(null);
+        lastSuccess = Date.now();
+        loaded = true;
+      } catch (reason) {
+        if (controller.signal.aborted || gen !== generation.current) return;
+        if (loaded) setStale(true);
+        else setError(reason instanceof Error ? reason.message : "The chart could not be loaded.");
+      } finally {
+        busy = false;
+        if (!controller.signal.aborted && gen === generation.current) {
+          setLoading(false);
+          if (!document.hidden) timer = window.setTimeout(refresh, loaded ? 5000 : 30000);
+        }
+      }
+    }
 
-    return () => controller.abort();
+    void refresh();
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      controller.abort();
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", refresh);
+    };
   }, [symbol, interval]);
 
   const onNeedOlder = useCallback(() => {
@@ -144,6 +175,7 @@ export function ChartApp({ initialSymbol, initialInterval, initialExtended }: Ch
         setOlderNote(reason instanceof Error ? reason.message : "Earlier bars could not be loaded.");
       })
       .finally(() => {
+        if (gen !== generation.current) return;
         olderFlight.current = false;
         if (gen === generation.current) setLoadingOlder(false);
       });
@@ -164,6 +196,11 @@ export function ChartApp({ initialSymbol, initialInterval, initialExtended }: Ch
   const spec = INTERVALS.find((item) => item.id === interval) ?? INTERVALS[5];
 
   function begin(nextSymbol: string, nextInterval: IntervalId) {
+    if (nextSymbol === symbol && nextInterval === interval) return;
+    olderFlight.current = false;
+    setLoadingOlder(false);
+    setMarketTime(undefined);
+    setStale(false);
     setLoading(true);
     setError(null);
     setOlderNote(null);
@@ -302,6 +339,15 @@ export function ChartApp({ initialSymbol, initialInterval, initialExtended }: Ch
           </div>
         </div>
         <p className="note">
+          {meta && (
+            <>
+              {stale && <strong role="alert">Refresh failed. Showing saved prices while retrying. </strong>}
+              Yahoo Finance · {marketTime ? `Regular session quote ${new Date(marketTime * 1000).toLocaleString("en-US", {
+                timeZone: "America/New_York", month: "short", day: "numeric",
+                hour: "numeric", minute: "2-digit", second: "2-digit",
+              })} ET` : "Quote time unavailable"} · Prices may be delayed.{" "}
+            </>
+          )}
           {spec.note} Prices are split-adjusted.
           {intraday
             ? extended

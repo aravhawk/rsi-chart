@@ -1,6 +1,6 @@
 import { ensureSplitAdjusted } from "./adjust";
 import { intervalSpec } from "./intervals";
-import { sessionAt } from "./time";
+import { nyParts, nyToEpoch, sessionAt } from "./time";
 import type { Candle, IntervalId, Listing, Split } from "./types";
 
 const HOSTS = ["query1.finance.yahoo.com", "query2.finance.yahoo.com"];
@@ -19,12 +19,13 @@ export type CandlePage = {
   candles: Candle[];
   hasMore: boolean;
   longName: string | null;
+  marketTime?: number;
 };
 
 type YahooPayload = {
   chart?: {
     result?: Array<{
-      meta?: { longName?: string; shortName?: string };
+      meta?: { regularMarketTime?: number; longName?: string; shortName?: string };
       timestamp?: number[];
       indicators?: {
         quote?: Array<{
@@ -42,7 +43,7 @@ type YahooPayload = {
   };
 };
 
-export async function loadCandles(listing: Listing, interval: IntervalId, before: number | null): Promise<CandlePage> {
+export async function loadCandles(listing: Listing, interval: IntervalId, before: number | null, recent = false): Promise<CandlePage> {
   const spec = intervalSpec(interval);
   const now = Math.floor(Date.now() / 1000);
   const cap = spec.maxAgeSec == null ? 0 : now - spec.maxAgeSec;
@@ -52,7 +53,10 @@ export async function loadCandles(listing: Listing, interval: IntervalId, before
   }
 
   const period2 = before ?? now + 60;
-  const period1 = spec.maxAgeSec == null ? 0 : Math.max(cap, period2 - (before ? spec.chunkSec : spec.initialSec));
+  const historyStart = Math.max(cap, period2 - (before ? spec.chunkSec : spec.initialSec));
+  const period1 = recent
+    ? now - (spec.intraday ? 5 : 90) * 86400
+    : spec.maxAgeSec == null ? 0 : historyStart;
 
   const payload = await fetchChart(listing.yahooSymbol, spec.yahoo, period1, period2, spec.intraday);
   const result = payload.chart?.result?.[0];
@@ -60,7 +64,7 @@ export async function loadCandles(listing: Listing, interval: IntervalId, before
     throw new PriceError(publicMessage(listing.yahooSymbol, payload.chart?.error?.description), 404);
   }
 
-  const candles = ensureSplitAdjusted(parseCandles(result, spec.intraday), parseSplits(result.events?.splits));
+  const candles = ensureSplitAdjusted(parseCandles(result, interval), parseSplits(result.events?.splits));
   const longName = result.meta?.longName || result.meta?.shortName || null;
 
   if (candles.length === 0) {
@@ -76,7 +80,7 @@ export async function loadCandles(listing: Listing, interval: IntervalId, before
     hasMore = !reachedCap && !hitListingStart;
   }
 
-  return { candles, hasMore, longName };
+  return { candles, hasMore, longName, marketTime: result.meta?.regularMarketTime };
 }
 
 async function fetchChart(
@@ -126,7 +130,8 @@ async function fetchChart(
   throw lastError ?? new PriceError(publicMessage(yahooSymbol), 502);
 }
 
-function parseCandles(result: NonNullable<NonNullable<YahooPayload["chart"]>["result"]>[number], intraday: boolean): Candle[] {
+function parseCandles(result: NonNullable<NonNullable<YahooPayload["chart"]>["result"]>[number], interval: IntervalId): Candle[] {
+  const { intraday } = intervalSpec(interval);
   const stamps = result.timestamp ?? [];
   const quote = result.indicators?.quote?.[0];
   if (!quote) return [];
@@ -143,7 +148,15 @@ function parseCandles(result: NonNullable<NonNullable<YahooPayload["chart"]>["re
     if (open == null || high == null || low == null || close == null) continue;
     if (!Number.isFinite(open) || !Number.isFinite(high) || !Number.isFinite(low) || !Number.isFinite(close)) continue;
     if (high < low) continue;
-    const time = stamps[i];
+    // Yahoo can append a trade (or today's OHLC) after the unfinished bar.
+    const time = i === stamps.length - 1 ? barStart(stamps[i], interval) : stamps[i];
+    const prior = byTime.get(time);
+    if (prior) {
+      prior.high = Math.max(prior.high, high);
+      prior.low = Math.min(prior.low, low);
+      prior.close = close;
+      continue;
+    }
     byTime.set(time, {
       time,
       open,
@@ -154,6 +167,19 @@ function parseCandles(result: NonNullable<NonNullable<YahooPayload["chart"]>["re
     });
   }
   return [...byTime.values()].sort((a, b) => a.time - b.time);
+}
+
+function barStart(time: number, interval: IntervalId): number {
+  const { year, month, day } = nyParts(time);
+  if (interval === "1M") return nyToEpoch(year, month, 1, 0, 0);
+  if (interval === "1W") {
+    const weekday = new Date(Date.UTC(year, month - 1, day)).getUTCDay();
+    return nyToEpoch(year, month, day - (weekday + 6) % 7, 0, 0);
+  }
+  if (interval === "1D") return nyToEpoch(year, month, day, 9, 30);
+  const minutes = interval === "1m" ? 1 : interval === "5m" ? 5 : interval === "15m" ? 15 : 60;
+  const offset = minutes === 60 && sessionAt(time) === "regular" ? 30 : 0;
+  return time - ((time - offset * 60) % (minutes * 60));
 }
 
 function parseSplits(raw: Record<string, { date?: number; numerator?: number; denominator?: number }> | undefined): Split[] {

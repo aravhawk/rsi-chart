@@ -30,7 +30,7 @@ export async function GET(request: Request) {
     if (!found.ok) {
       return NextResponse.json({ error: found.message }, { status: 400 });
     }
-    const page = await loadCandles(found.listing, intervalParam, before);
+    const page = await loadCandles(found.listing, intervalParam, before, before == null && params.has("recent"));
     return NextResponse.json(
       {
         symbol: found.listing.symbol,
@@ -39,11 +39,12 @@ export async function GET(request: Request) {
         kind: found.listing.kind,
         interval: intervalParam,
         hasMore: page.hasMore,
+        marketTime: page.marketTime,
         candles: page.candles,
       },
       {
         headers: {
-          "Cache-Control": "public, s-maxage=20, stale-while-revalidate=40",
+          "Cache-Control": before == null ? "no-store" : "public, s-maxage=20, stale-while-revalidate=40",
         },
       },
     );

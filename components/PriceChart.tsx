@@ -54,16 +54,6 @@ type Model = {
   resetKey: string;
 };
 
-type Hover = {
-  time: number;
-  open: number;
-  high: number;
-  low: number;
-  close: number;
-  session: Candle["session"];
-  rsi: number | null;
-};
-
 type ChartApi = {
   paintSeries: (allowInitialRange: boolean) => void;
   paintOverlays: () => void;
@@ -131,7 +121,7 @@ export function PriceChart({
   const modelRef = useRef<Model>({ candles, rsi, divergences, showDivergences, interval, resetKey });
   const hasMoreRef = useRef(hasMore);
   const onNeedOlderRef = useRef(onNeedOlder);
-  const [hover, setHover] = useState<Hover | null>(null);
+  const [hover, setHover] = useState<number | null>(null);
 
   useEffect(() => {
     modelRef.current = { candles, rsi, divergences, showDivergences, interval, resetKey };
@@ -252,6 +242,7 @@ export function PriceChart({
 
     let fittedKey = "";
     let sawBars = false;
+    let previous: Candle[] = [];
 
     const applyInitialRange = () => {
       const model = modelRef.current;
@@ -282,6 +273,9 @@ export function PriceChart({
       const model = modelRef.current;
       const next = palette();
       const visible = chart.timeScale().getVisibleRange();
+      const range = chart.timeScale().getVisibleLogicalRange();
+      const prior = previous;
+      previous = model.candles;
       candleSeries.setData(model.candles.map((candle) => candlePoint(candle, next)));
       rsiSeries.setData(
         model.candles.flatMap((candle, index) => {
@@ -310,6 +304,11 @@ export function PriceChart({
       if (allowInitialRange && fresh) {
         fittedKey = model.resetKey;
         applyInitialRange();
+      } else if (range && prior.length && prior[0].time === model.candles[0].time &&
+        prior.at(-1)?.time === model.candles[prior.length - 1]?.time) {
+        // Follow new bars only when the user was already at the right edge.
+        const shift = range.to >= prior.length - 1 ? model.candles.length - prior.length : 0;
+        chart.timeScale().setVisibleLogicalRange({ from: range.from + shift, to: range.to + shift });
       } else if (visible) {
         chart.timeScale().setVisibleRange(visible);
       }
@@ -354,20 +353,7 @@ export function PriceChart({
 
     const onCrosshair = (param: MouseEventParams<Time>) => {
       const epoch = param.time == null ? null : epochOf(param.time);
-      const bar = epoch == null ? undefined : param.seriesData.get(candleSeries);
-      const rsiBar = epoch == null ? undefined : param.seriesData.get(rsiSeries);
-      const ohlc = readOhlc(bar);
-      if (!ohlc || epoch == null) {
-        setHover(null);
-        return;
-      }
-      const session = modelRef.current.candles.find((candle) => candle.time === epoch)?.session ?? "regular";
-      setHover({
-        time: epoch,
-        ...ohlc,
-        session,
-        rsi: readValue(rsiBar),
-      });
+      setHover(param.seriesData.has(candleSeries) ? epoch : null);
     };
 
     const onRange = () => {
@@ -407,8 +393,9 @@ export function PriceChart({
     apiRef.current?.paintOverlays();
   }, [divergences, showDivergences]);
 
-  const hovered = hover && candles.some((candle) => candle.time === hover.time) ? hover : null;
-  const active = hovered ?? lastPoint(candles, rsi);
+  const hovered = hover == null ? -1 : candles.findIndex((bar) => bar.time === hover);
+  const index = hovered < 0 ? candles.length - 1 : hovered;
+  const active = candles[index] && { ...candles[index], rsi: rsi[index] ?? null };
   const session = active ? sessionLabel(active.session, interval) : null;
   const rising = active ? active.close >= active.open : true;
   return (
@@ -448,38 +435,4 @@ export function PriceChart({
       <div ref={containerRef} className="chart-canvas" />
     </div>
   );
-}
-
-function readOhlc(value: unknown): { open: number; high: number; low: number; close: number } | null {
-  if (!value || typeof value !== "object") return null;
-  const bar = value as Record<string, unknown>;
-  if (
-    typeof bar.open !== "number" ||
-    typeof bar.high !== "number" ||
-    typeof bar.low !== "number" ||
-    typeof bar.close !== "number"
-  ) {
-    return null;
-  }
-  return { open: bar.open, high: bar.high, low: bar.low, close: bar.close };
-}
-
-function readValue(value: unknown): number | null {
-  if (!value || typeof value !== "object") return null;
-  const point = value as { value?: unknown };
-  return typeof point.value === "number" ? point.value : null;
-}
-
-function lastPoint(candles: Candle[], values: (number | null)[]): Hover | null {
-  const candle = candles[candles.length - 1];
-  if (!candle) return null;
-  return {
-    time: candle.time,
-    open: candle.open,
-    high: candle.high,
-    low: candle.low,
-    close: candle.close,
-    session: candle.session,
-    rsi: values[values.length - 1] ?? null,
-  };
 }
