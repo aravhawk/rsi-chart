@@ -12,3 +12,5 @@ minimumReleaseAgeExclude:
   - '@next/swc-win32-arm64-msvc@16.5.2'
   - '@next/swc-win32-x64-msvc@16.5.2'
   - eslint-config-next@16.5.2
+  # GHSA-w2gv-c366-p9rx security release
+  - systeminformation@5.33.37
