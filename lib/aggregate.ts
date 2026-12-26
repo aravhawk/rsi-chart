@@ -48,15 +48,15 @@ export function mergeCandles(older: readonly Candle[], existing: readonly Candle
   return [...byTime.values()].sort((a, b) => a.time - b.time);
 }
 
-// Yahoo sometimes supplies only the latest trade until the interval closes.
-// Keep observed extremes until the provider publishes the completed candle.
+// A trade can arrive alone or folded into a lagging OHLC snapshot.
+// Keep observed extremes until the bar rolls over or its open is corrected.
 export function refreshCandles(current: Candle[], incoming: Candle[]): Candle[] {
   const last = current.at(-1);
   const next = incoming.at(-1);
   if (!last || !next) return last ? current : incoming;
   if (next.time < last.time) return current;
   const merged = mergeCandles(current, incoming);
-  if (next.time === last.time && next.low === next.high) {
+  if (next.time === last.time && (next.low === next.high || next.open === last.open)) {
     merged[merged.length - 1] = {
       ...next,
       open: last.open,
