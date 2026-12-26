@@ -42,4 +42,22 @@ describe("wilderRsi", () => {
     expect(wilderRsi([1, 2, 3], 14).every((value) => value === null)).toBe(true);
     expect(wilderRsi([1, 2, 3], 0).every((value) => value === null)).toBe(true);
   });
+
+  it.each([NaN, Infinity, -Infinity])("restarts the seed after a %s gap", (gap) => {
+    // Two changes after each gap are required. +3, -1 seeds 75, then -2 gives 37.5.
+    expect(wilderRsi([10, gap, 9, 12, 11, 9, gap, 5, 6, 5], 2)).toEqual([
+      null, null, null, null, 75, 37.5, null, null, null, 50,
+    ]);
+  });
+
+  it("preserves small gains relative to losses", () => {
+    const value = wilderRsi([1e17, 1, 2], 2)[2];
+    expect(value).toBeCloseTo(1e-15, 25);
+  });
+
+  it("keeps the seed and smoothing finite when sums overflow", () => {
+    expect(wilderRsi([0, 1e308, 0, 1e308, 0, 1e308], 4)).toEqual([
+      null, null, null, null, 50, 62.5,
+    ]);
+  });
 });

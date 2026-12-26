@@ -43,6 +43,8 @@ type YahooPayload = {
   };
 };
 
+type YahooResult = NonNullable<NonNullable<YahooPayload["chart"]>["result"]>[number];
+
 export async function loadCandles(listing: Listing, interval: IntervalId, before: number | null, recent = false): Promise<CandlePage> {
   const spec = intervalSpec(interval);
   const now = Math.floor(Date.now() / 1000);
@@ -58,15 +60,16 @@ export async function loadCandles(listing: Listing, interval: IntervalId, before
     ? now - (spec.intraday ? 5 : 90) * 86400
     : spec.maxAgeSec == null ? 0 : historyStart;
 
-  const payload = await fetchChart(listing.yahooSymbol, spec.yahoo, period1, period2, spec.intraday);
-  const result = payload.chart?.result?.[0];
-  if (!result) {
-    throw new PriceError(publicMessage(listing.yahooSymbol, payload.chart?.error?.description), 404);
+  const { result, bars } = await fetchChart(listing.yahooSymbol, interval, period1, period2);
+  const candles = ensureSplitAdjusted(bars, parseSplits(result.events?.splits));
+  const longName = [result.meta?.longName, result.meta?.shortName].find((name) => typeof name === "string" && name) ?? null;
+  const marketTime = result.meta?.regularMarketTime;
+
+  if (before != null) {
+    // A history page must advance the cursor and never overwrite newer live bars.
+    while (candles.length && candles[candles.length - 1].time >= before) candles.pop();
+    if (!candles.length) return { candles, hasMore: false, longName };
   }
-
-  const candles = ensureSplitAdjusted(parseCandles(result, interval), parseSplits(result.events?.splits));
-  const longName = result.meta?.longName || result.meta?.shortName || null;
-
   if (candles.length === 0) {
     throw new PriceError(`Yahoo Finance has no ${spec.label} bars for ${listing.symbol}.`, 404);
   }
@@ -80,57 +83,57 @@ export async function loadCandles(listing: Listing, interval: IntervalId, before
     hasMore = !reachedCap && !hitListingStart;
   }
 
-  return { candles, hasMore, longName, marketTime: result.meta?.regularMarketTime };
+  return { candles, hasMore, longName, marketTime: validTime(marketTime) ? marketTime : undefined };
 }
 
 async function fetchChart(
   yahooSymbol: string,
-  interval: string,
+  interval: IntervalId,
   period1: number,
   period2: number,
-  intraday: boolean,
-): Promise<YahooPayload> {
-  let lastError: PriceError | null = null;
+): Promise<{ result: YahooResult; bars: Candle[] }> {
+  const spec = intervalSpec(interval);
   for (const host of HOSTS) {
     const url = new URL(`https://${host}/v8/finance/chart/${encodeURIComponent(yahooSymbol)}`);
-    url.searchParams.set("interval", interval);
+    url.searchParams.set("interval", spec.yahoo);
     url.searchParams.set("period1", String(Math.floor(period1)));
     url.searchParams.set("period2", String(Math.floor(period2)));
     url.searchParams.set("events", "split");
     url.searchParams.set("includeAdjustedClose", "false");
-    if (intraday) url.searchParams.set("includePrePost", "true");
+    if (spec.intraday) url.searchParams.set("includePrePost", "true");
     try {
       const response = await fetch(url, {
         headers: { "User-Agent": USER_AGENT, Accept: "application/json" },
         cache: "no-store",
         signal: AbortSignal.timeout(12_000),
       });
-      const text = await response.text();
-      let payload: YahooPayload;
-      try {
-        payload = JSON.parse(text) as YahooPayload;
-      } catch {
-        lastError = new PriceError(publicMessage(yahooSymbol), response.ok ? 502 : 502);
-        continue;
-      }
-      if (!response.ok || !payload.chart?.result?.[0]) {
+      const payload = (await response.json()) as YahooPayload;
+      const result = payload.chart?.result?.[0];
+      if (!response.ok || !result) {
         const description = payload.chart?.error?.description;
         if (response.status === 404 || /not found|no data/i.test(description ?? "")) {
           throw new PriceError(publicMessage(yahooSymbol, description), 404);
         }
-        lastError = new PriceError(publicMessage(yahooSymbol, description), 502);
         continue;
       }
-      return payload;
+      // Retry malformed responses on the other host. An empty time series
+      // is distinct from a nonempty page with no usable prices.
+      if (!Array.isArray(result.timestamp)) continue;
+      const bars = parseCandles(result, interval);
+      if (result.timestamp.length && !bars.length) continue;
+      return { result, bars };
     } catch (error) {
       if (error instanceof PriceError) throw error;
-      lastError = new PriceError(publicMessage(yahooSymbol), 502);
     }
   }
-  throw lastError ?? new PriceError(publicMessage(yahooSymbol), 502);
+  throw new PriceError(publicMessage(yahooSymbol), 502);
 }
 
-function parseCandles(result: NonNullable<NonNullable<YahooPayload["chart"]>["result"]>[number], interval: IntervalId): Candle[] {
+function validTime(time: number | undefined): time is number {
+  return time != null && Number.isSafeInteger(time) && Math.abs(time) <= 8_640_000_000_000;
+}
+
+function parseCandles(result: YahooResult, interval: IntervalId): Candle[] {
   const { intraday } = intervalSpec(interval);
   const stamps = result.timestamp ?? [];
   const quote = result.indicators?.quote?.[0];
@@ -140,21 +143,23 @@ function parseCandles(result: NonNullable<NonNullable<YahooPayload["chart"]>["re
   const lows = quote.low ?? [];
   const closes = quote.close ?? [];
   const byTime = new Map<number, Candle>();
-  for (let i = 0; i < stamps.length; i += 1) {
+  // Walk backwards so missing or corrupt trailing rows cannot hide the live trade.
+  for (let i = stamps.length - 1; i >= 0; i -= 1) {
+    if (!validTime(stamps[i])) continue;
     const open = opens[i];
     const high = highs[i];
     const low = lows[i];
     const close = closes[i];
     if (open == null || high == null || low == null || close == null) continue;
     if (!Number.isFinite(open) || !Number.isFinite(high) || !Number.isFinite(low) || !Number.isFinite(close)) continue;
-    if (high < low) continue;
+    if (high < Math.max(open, close) || low > Math.min(open, close)) continue;
     // Yahoo can append a trade (or today's OHLC) after the unfinished bar.
-    const time = i === stamps.length - 1 ? barStart(stamps[i], interval) : stamps[i];
+    const time = byTime.size === 0 ? barStart(stamps[i], interval) : stamps[i];
     const prior = byTime.get(time);
     if (prior) {
       prior.high = Math.max(prior.high, high);
       prior.low = Math.min(prior.low, low);
-      prior.close = close;
+      prior.open = open;
       continue;
     }
     byTime.set(time, {
@@ -186,6 +191,7 @@ function parseSplits(raw: Record<string, { date?: number; numerator?: number; de
   if (!raw) return [];
   const splits: Split[] = [];
   for (const value of Object.values(raw)) {
+    if (!value) continue;
     const time = value.date;
     const numerator = value.numerator;
     const denominator = value.denominator;

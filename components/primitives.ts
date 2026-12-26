@@ -60,18 +60,25 @@ class SessionRenderer implements IPrimitivePaneRenderer {
     const { chart, candles, color } = this.source;
     if (!chart || !color || candles.length === 0) return;
     const timeScale = chart.timeScale();
+    const range = timeScale.getVisibleLogicalRange();
+    if (!range) return;
+    // The price series supplies every time point, including the RSI warm-up.
+    const first = Math.max(0, Math.floor(range.from));
+    const last = Math.min(candles.length - 1, Math.ceil(range.to));
     const spacing = timeScale.options().barSpacing;
     target.useBitmapCoordinateSpace((scope) => {
       const ctx = scope.context;
       const ratio = scope.horizontalPixelRatio;
       const half = (spacing * ratio) / 2;
       ctx.fillStyle = color;
-      for (const candle of candles) {
+      for (let i = first; i <= last; i += 1) {
+        const candle = candles[i];
         if (candle.session === "regular") continue;
         const x = timeScale.timeToCoordinate(candle.time as UTCTimestamp);
         if (x == null) continue;
         const left = Math.round(x * ratio - half);
-        ctx.fillRect(left, 0, Math.max(1, Math.round(half * 2)), scope.bitmapSize.height);
+        const right = Math.round(x * ratio + half);
+        ctx.fillRect(left, 0, right - left, scope.bitmapSize.height);
       }
     });
   }

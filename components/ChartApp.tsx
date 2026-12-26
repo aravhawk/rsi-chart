@@ -307,7 +307,8 @@ export function ChartApp({ initialSymbol, initialInterval, initialExtended }: Ch
                 min={2}
                 max={100}
                 step={1}
-                value={rsiPeriod}
+                defaultValue={rsiPeriod}
+                onBlur={(event) => { event.currentTarget.value = String(rsiPeriod); }}
                 aria-label="RSI period"
                 onChange={(event) => {
                   const next = Number(event.target.value);
