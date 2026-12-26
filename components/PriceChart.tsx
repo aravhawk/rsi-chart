@@ -13,6 +13,7 @@ import {
   type Time,
   type UTCTimestamp,
 } from "lightweight-charts";
+import { rangeAfterUpdate } from "@/lib/chart-range";
 import { formatBarTime, formatPrice, formatRsi, formatTick, isIntraday, sessionLabel } from "@/lib/format";
 import { initialVisibleBars } from "@/lib/intervals";
 import type { Candle, Divergence, IntervalId } from "@/lib/types";
@@ -55,7 +56,7 @@ type Model = {
 };
 
 type ChartApi = {
-  paintSeries: (allowInitialRange: boolean) => void;
+  paintSeries: () => void;
   paintOverlays: () => void;
 };
 
@@ -269,7 +270,7 @@ export function PriceChart({
       rsiDiv.setSegments(segments, next);
     };
 
-    const paintSeries = (allowInitialRange: boolean) => {
+    const paintSeries = () => {
       const model = modelRef.current;
       const next = palette();
       const visible = chart.timeScale().getVisibleRange();
@@ -301,16 +302,13 @@ export function PriceChart({
         return;
       }
       const fresh = !sawBars || fittedKey !== model.resetKey;
-      if (allowInitialRange && fresh) {
+      if (fresh) {
         fittedKey = model.resetKey;
         applyInitialRange();
-      } else if (range && prior.length && prior[0].time === model.candles[0].time &&
-        prior.at(-1)?.time === model.candles[prior.length - 1]?.time) {
-        // Follow new bars only when the user was already at the right edge.
-        const shift = range.to >= prior.length - 1 ? model.candles.length - prior.length : 0;
-        chart.timeScale().setVisibleLogicalRange({ from: range.from + shift, to: range.to + shift });
-      } else if (visible) {
-        chart.timeScale().setVisibleRange(visible);
+      } else {
+        const updated = range && rangeAfterUpdate(range, prior, model.candles);
+        if (updated) chart.timeScale().setVisibleLogicalRange(updated);
+        else if (visible) chart.timeScale().setVisibleRange(visible);
       }
       sawBars = true;
       paintOverlays();
@@ -345,9 +343,9 @@ export function PriceChart({
       });
       rsiSeries.applyOptions({ color: next.rsi });
       for (const line of levelLines) line.applyOptions({ color: next.level });
-      const visible = chart.timeScale().getVisibleRange();
+      const range = chart.timeScale().getVisibleLogicalRange();
       candleSeries.setData(modelRef.current.candles.map((candle) => candlePoint(candle, next)));
-      if (visible) chart.timeScale().setVisibleRange(visible);
+      if (range) chart.timeScale().setVisibleLogicalRange(range);
       paintOverlays();
     };
 
@@ -375,7 +373,6 @@ export function PriceChart({
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
 
     apiRef.current = { paintSeries, paintOverlays };
-    paintSeries(true);
 
     return () => {
       apiRef.current = null;
@@ -386,7 +383,7 @@ export function PriceChart({
   }, []);
 
   useEffect(() => {
-    apiRef.current?.paintSeries(true);
+    apiRef.current?.paintSeries();
   }, [candles, rsi, interval, resetKey]);
 
   useEffect(() => {
