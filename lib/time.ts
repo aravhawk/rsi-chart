@@ -57,6 +57,10 @@ export function sessionAt(epochSec: number): "pre" | "regular" | "post" {
   return "post";
 }
 
+// New York's DST changes precede 04:00. Reuse that day's offset only
+// from the start of premarket through the end of the local day.
+let premarketStart = -Infinity;
+
 /**
  * Session-aligned 4-hour bucket start, in epoch seconds.
  * Premarket: 4:00 and 8:00. Regular: 9:30 and 13:30. After-hours: 16:00.
@@ -64,20 +68,16 @@ export function sessionAt(epochSec: number): "pre" | "regular" | "post" {
  * regular or entirely extended.
  */
 export function bucket4h(epochSec: number): number {
-  const { year, month, day, hour, minute } = nyParts(epochSec);
-  const mins = hour * 60 + minute;
-  let bucketHour = 16;
-  let bucketMinute = 0;
-  if (mins < 8 * 60) {
-    bucketHour = 4;
-  } else if (mins < OPEN) {
-    bucketHour = 8;
-  } else if (mins < 13 * 60 + 30) {
-    bucketHour = 9;
-    bucketMinute = 30;
-  } else if (mins < CLOSE) {
-    bucketHour = 13;
-    bucketMinute = 30;
+  if (!(epochSec >= premarketStart && epochSec < premarketStart + 20 * 3600)) {
+    const { year, month, day } = nyParts(epochSec);
+    premarketStart = nyToEpoch(year, month, day, 4, 0);
   }
-  return nyToEpoch(year, month, day, bucketHour, bucketMinute);
+  const fourHours = 4 * 3600;
+  const open = premarketStart + (OPEN - 4 * 60) * 60;
+  const close = premarketStart + (CLOSE - 4 * 60) * 60;
+  if (epochSec < premarketStart + fourHours) return premarketStart;
+  if (epochSec < open) return premarketStart + fourHours;
+  if (epochSec < open + fourHours) return open;
+  if (epochSec < close) return open + fourHours;
+  return close;
 }
