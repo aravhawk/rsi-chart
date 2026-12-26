@@ -1,17 +1,15 @@
 "use client";
 
-import dynamic from "next/dynamic";
+import { use } from "react";
+import { browser } from "react-dom";
 import type { IntervalId } from "@/lib/types";
-
-const ChartApp = dynamic(() => import("./ChartApp").then((mod) => mod.ChartApp), {
-  ssr: false,
-  loading: () => <div className="boot">Loading…</div>,
-});
+import { ChartApp } from "./ChartApp";
 
 export function ChartLoader(props: {
   initialSymbol: string;
   initialInterval: IntervalId;
   initialExtended: boolean | null;
 }) {
+  use(browser());
   return <ChartApp {...props} />;
 }
