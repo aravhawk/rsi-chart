@@ -46,38 +46,57 @@ export function nyToEpoch(year: number, month: number, day: number, hour: number
   return Math.floor(utc / 1000);
 }
 
-const OPEN = 9 * 60 + 30;
-const CLOSE = 16 * 60;
-
-export function sessionAt(epochSec: number): "pre" | "regular" | "post" {
-  const { hour, minute } = nyParts(epochSec);
-  const mins = hour * 60 + minute;
-  if (mins >= OPEN && mins < CLOSE) return "regular";
-  if (mins < OPEN) return "pre";
-  return "post";
+// NYSE and Nasdaq equities close at 13:00 ET on the Friday after the
+// fourth Thursday of November, and on July 3 and Dec 24 when open.
+function isHalfDay({ year, month, day }: NyParts): boolean {
+  const weekday = new Date(Date.UTC(year, month - 1, day)).getUTCDay();
+  if (month === 11) return weekday === 5 && day >= 23 && day <= 29;
+  // When July 4 or Christmas falls on Saturday, Friday is a full holiday.
+  return weekday >= 1 && weekday <= 4 && ((month === 7 && day === 3) || (month === 12 && day === 24));
 }
 
 // New York's DST changes precede 04:00. Reuse that day's offset only
 // from the start of premarket through the end of the local day.
-let premarketStart = -Infinity;
+let cachedSession: { premarket: number; open: number; close: number } | undefined;
+
+function sessionBounds(epochSec: number) {
+  if (cachedSession && epochSec >= cachedSession.premarket && epochSec < cachedSession.premarket + 20 * 3600) {
+    return cachedSession;
+  }
+  const date = nyParts(epochSec);
+  // After 04:00 the bar itself gives us the day's UTC offset.
+  const minutesSincePremarket = (date.hour - 4) * 60 + date.minute;
+  const premarket = minutesSincePremarket >= 0
+    ? (Math.floor(epochSec / 60) - minutesSincePremarket) * 60
+    : nyToEpoch(date.year, date.month, date.day, 4, 0);
+  const closeHour = isHalfDay(date) ? 13 : 16;
+  cachedSession = {
+    premarket,
+    open: premarket + (9.5 - 4) * 3600,
+    close: premarket + (closeHour - 4) * 3600,
+  };
+  return cachedSession;
+}
+
+export function sessionAt(epochSec: number): "pre" | "regular" | "post" {
+  const { open, close } = sessionBounds(epochSec);
+  if (epochSec < open) return "pre";
+  return epochSec < close ? "regular" : "post";
+}
 
 /**
  * Session-aligned 4-hour bucket start, in epoch seconds.
- * Premarket: 4:00 and 8:00. Regular: 9:30 and 13:30. After-hours: 16:00.
+ * Premarket: 4:00 and 8:00. Regular: 9:30 and, on full days, 13:30.
+ * After-hours starts at the regular close (13:00 or 16:00).
  * Buckets do not cross the open or the close, so a candle is entirely
  * regular or entirely extended.
  */
 export function bucket4h(epochSec: number): number {
-  if (!(epochSec >= premarketStart && epochSec < premarketStart + 20 * 3600)) {
-    const { year, month, day } = nyParts(epochSec);
-    premarketStart = nyToEpoch(year, month, day, 4, 0);
-  }
+  const { premarket, open, close } = sessionBounds(epochSec);
   const fourHours = 4 * 3600;
-  const open = premarketStart + (OPEN - 4 * 60) * 60;
-  const close = premarketStart + (CLOSE - 4 * 60) * 60;
-  if (epochSec < premarketStart + fourHours) return premarketStart;
-  if (epochSec < open) return premarketStart + fourHours;
+  if (epochSec < premarket + fourHours) return premarket;
+  if (epochSec < open) return premarket + fourHours;
+  if (epochSec >= close) return close;
   if (epochSec < open + fourHours) return open;
-  if (epochSec < close) return open + fourHours;
-  return close;
+  return open + fourHours;
 }

@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { refreshCandles } from "./aggregate";
+import { prepareBars, refreshCandles } from "./aggregate";
 import { loadCandles } from "./yahoo";
 
 afterEach(() => {
@@ -47,6 +47,36 @@ function chart(timestamp: (number | null)[], prices: number[]) {
     indicators: { quote: [{ open: prices, high: prices, low: prices, close: prices }] },
   };
 }
+
+it("filters minutes from 13:00 ET on half days but keeps normal afternoons", async () => {
+  const closes = ["2025-07-03T17:00Z", "2026-11-27T18:00Z", "2026-12-24T18:00Z"]
+    .map((date) => Date.parse(date) / 1000);
+  const normal = ["2026-07-02T17:00Z", "2026-11-20T18:00Z", "2026-12-23T18:00Z"]
+    .map((date) => Date.parse(date) / 1000);
+  const times = [...closes.flatMap((close) => [close - 60, close]), ...normal].sort((a, b) => a - b);
+  const result = chart(times, times.map(() => 10));
+  vi.stubGlobal("fetch", async () => Response.json({ chart: { result: [result] } }));
+  const { candles } = await loadCandles(listing, "1m", null);
+  expect(candles.filter((bar) => bar.session === "post").map((bar) => bar.time)).toEqual(closes);
+  expect(prepareBars(candles, "1m", false).map((bar) => bar.time)).toEqual(
+    times.filter((time) => !closes.includes(time)),
+  );
+});
+
+it("keeps a live after-hours trade out of the last regular 1h and 4h candles on a half day", async () => {
+  const close = Date.parse("2026-12-24T18:00Z") / 1000;
+  const result = chart([close - 1800, close, close + 127], [10, 11, 14]);
+  vi.stubGlobal("fetch", async () => Response.json({ chart: { result: [result] } }));
+  const { candles } = await loadCandles(listing, "1h", null, true);
+  expect(candles).toMatchObject([
+    { time: close - 1800, session: "regular", close: 10 },
+    { time: close, session: "post", open: 11, close: 14 },
+  ]);
+  expect(prepareBars(candles, "4h", true)).toMatchObject([
+    { time: close - 3.5 * 3600, session: "regular", high: 10 },
+    { time: close, session: "post", high: 14 },
+  ]);
+});
 
 it("skips bad dates and folds the last usable trade even with a trailing null row", async () => {
   const start = Date.parse("2026-03-09T13:30Z") / 1000;
