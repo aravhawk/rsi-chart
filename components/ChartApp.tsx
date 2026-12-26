@@ -352,8 +352,8 @@ export function ChartApp({ initialSymbol, initialInterval, initialExtended }: Ch
           {spec.note} Prices are split-adjusted.
           {intraday
             ? extended
-              ? " Pre-market (4:00–9:30 ET) and after-hours (16:00–20:00 ET) are included."
-              : " Showing the regular session only, 9:30–16:00 ET."
+              ? " Includes pre-market (4:00–9:30 ET) and after-hours (16:00–20:00 ET, 13:00–17:00 ET on half days)."
+              : " Showing only the regular session (9:30–16:00 ET, ending at 13:00 ET on half days)."
             : extended
               ? " Extended hours are included on the 1m, 5m, 15m, 1h, and 4h charts."
               : " Extended hours are off. Turn them on to open the 1-hour chart with pre-market and after-hours."}

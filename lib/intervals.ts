@@ -64,7 +64,7 @@ export const INTERVALS: readonly IntervalSpec[] = [
     maxAgeSec: 728 * DAY,
     chunkSec: 160 * DAY,
     initialSec: 240 * DAY,
-    note: "4-hour bars are built from 1-hour bars (about 730 days), aligned to the US session at 4:00, 8:00, 9:30, 13:30, and 16:00 ET. Older bars load as you pan left.",
+    note: "4-hour bars use 1-hour data (about 730 days) and restart at the market open and close. Older bars load as you pan left.",
   },
   {
     id: "1D",
