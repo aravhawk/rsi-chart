@@ -358,7 +358,8 @@ button:disabled, [data-disabled] { cursor: default; }
 .stage {
   position: relative;
   flex: 1;
-  min-height: 0;
+  /* Keep the plot scrollable into view, with room to swipe outside the touch canvas. */
+  min-height: min(16rem, 80dvh);
 }
 
 .chart-frame {
