@@ -55,18 +55,37 @@ export function refreshCandles(current: Candle[], incoming: Candle[]): Candle[] 
   const next = incoming.at(-1);
   if (!last || !next) return last ? current : incoming;
   if (next.time < last.time) return current;
-  const merged = mergeCandles(current, incoming);
+  let live = next;
   if (next.time === last.time && (next.low === next.high || next.open === last.open)) {
-    merged[merged.length - 1] = {
+    live = {
       ...next,
       open: last.open,
       high: Math.max(last.high, next.high),
       low: Math.min(last.low, next.low),
     };
   }
-  return merged.length === current.length && merged.every((bar, i) => {
+
+  // Both pages are sorted and unique. Walk only the overlap, copying the
+  // unchanged prefix once, and only if the poll actually changes a bar.
+  let i = current.length;
+  while (i > 0 && current[i - 1].time >= incoming[0].time) i--;
+  let merged: Candle[] | undefined;
+  for (const row of incoming) {
+    const bar = row === next ? live : row;
+    // Keep any candles omitted by a sparse poll.
+    while (i < current.length && current[i].time < bar.time) {
+      merged?.push(current[i]);
+      i++;
+    }
     const old = current[i];
-    return bar.time === old.time && bar.open === old.open && bar.high === old.high &&
-      bar.low === old.low && bar.close === old.close;
-  }) ? current : merged;
+    if (!merged && (!old || !sameCandle(old, bar))) merged = current.slice(0, i);
+    merged?.push(bar);
+    if (old?.time === bar.time) i++;
+  }
+  return merged ?? current;
+}
+
+function sameCandle(a: Candle, b: Candle): boolean {
+  return a.time === b.time && a.session === b.session && a.open === b.open &&
+    a.high === b.high && a.low === b.low && a.close === b.close;
 }
