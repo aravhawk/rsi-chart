@@ -8,21 +8,20 @@ const weekdayFormat = new Intl.DateTimeFormat("en-US", {
   weekday: "short",
 });
 
+const twoDecimals = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const fourDecimals = new Intl.NumberFormat("en-US", { minimumFractionDigits: 4, maximumFractionDigits: 4 });
+
 export function isIntraday(interval: IntervalId): boolean {
   return interval === "1m" || interval === "5m" || interval === "15m" || interval === "1h" || interval === "4h";
 }
 
 export function formatPrice(value: number): string {
-  const digits = Math.abs(value) >= 1 ? 2 : 4;
-  return value.toLocaleString("en-US", {
-    minimumFractionDigits: digits,
-    maximumFractionDigits: digits,
-  });
+  return (Math.abs(value) >= 1 ? twoDecimals : fourDecimals).format(value);
 }
 
 export function formatRsi(value: number | null): string {
   if (value == null || !Number.isFinite(value)) return "—";
-  return value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return twoDecimals.format(value);
 }
 
 export function formatBarTime(epoch: number, interval: IntervalId): string {
