@@ -175,11 +175,23 @@ function SegmentedControlIndicator(): React.ReactElement {
     if (!root) {
       return;
     }
+    const viewport = root.parentElement;
 
     const update = (): void => {
       const item = root.querySelector<HTMLElement>(activeItemSelector);
       const next = item ? measureItem(item, root) : null;
       setRect((previous) => (isSameRect(previous, next) ? previous : next));
+
+      // Reveal the selection in the strip without scrolling the page.
+      if (item && viewport && viewport.scrollWidth > viewport.clientWidth) {
+        const clip = viewport.getBoundingClientRect();
+        const bounds = item.getBoundingClientRect();
+        if (bounds.left < clip.left) {
+          viewport.scrollLeft += Math.floor(bounds.left - clip.left);
+        } else if (bounds.right > clip.right) {
+          viewport.scrollLeft += Math.ceil(bounds.right - clip.right);
+        }
+      }
     };
 
     update();
@@ -194,7 +206,9 @@ function SegmentedControlIndicator(): React.ReactElement {
     const observeItems = (): void => {
       resizeObserver.disconnect();
       resizeObserver.observe(root);
+      if (viewport) resizeObserver.observe(viewport);
       for (const child of root.children) {
+        if (child === ref.current) continue;
         resizeObserver.observe(child);
         mutationObserver.observe(child, {
           attributeFilter: observedAttributes,
