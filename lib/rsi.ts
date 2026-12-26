@@ -7,41 +7,46 @@
  * which is Pine's `ta.rma` (`alpha = 1 / period`, SMA seed).
  *
  * Index `period` is the first defined value (the bar that completes the
- * seed). Earlier slots are null. A zero average loss yields 100, and a
- * zero average gain yields 0, matching Pine.
+ * seed). A non-finite change restarts the seed. Warm-up slots are null.
+ * A zero average loss yields 100, and a zero average gain yields 0,
+ * matching Pine.
  */
 export function wilderRsi(closes: readonly number[], period: number): (number | null)[] {
   const count = closes.length;
   const out: (number | null)[] = Array.from({ length: count }, () => null);
   if (!Number.isInteger(period) || period < 1 || count <= period) return out;
 
-  let gainSum = 0;
-  let lossSum = 0;
-  for (let i = 1; i <= period; i += 1) {
+  let changes = 0;
+  let avgGain = 0;
+  let avgLoss = 0;
+  const decay = (period - 1) / period;
+  for (let i = 1; i < count; i += 1) {
     const change = closes[i] - closes[i - 1];
-    if (change > 0) gainSum += change;
-    else lossSum -= change;
+    if (!Number.isFinite(change)) {
+      changes = avgGain = avgLoss = 0;
+      continue;
+    }
+
+    // Divide before accumulating so a finite mean doesn't require a finite sum.
+    if (changes < period) {
+      changes += 1;
+    } else {
+      avgGain *= decay;
+      avgLoss *= decay;
+    }
+    if (change > 0) avgGain += change / period;
+    else avgLoss -= change / period;
+    if (changes === period) out[i] = rsiFromAverages(avgGain, avgLoss);
   }
-
-  let avgGain = gainSum / period;
-  let avgLoss = lossSum / period;
-  out[period] = rsiFromAverages(avgGain, avgLoss);
-
-  for (let i = period + 1; i < count; i += 1) {
-    const change = closes[i] - closes[i - 1];
-    const gain = change > 0 ? change : 0;
-    const loss = change < 0 ? -change : 0;
-    avgGain = (avgGain * (period - 1) + gain) / period;
-    avgLoss = (avgLoss * (period - 1) + loss) / period;
-    out[i] = rsiFromAverages(avgGain, avgLoss);
-  }
-
   return out;
 }
 
 function rsiFromAverages(avgGain: number, avgLoss: number): number {
   if (avgLoss === 0) return 100;
-  if (avgGain === 0) return 0;
-  const rs = avgGain / avgLoss;
-  return 100 - 100 / (1 + rs);
+  // Use the smaller ratio to avoid overflow and cancellation near zero.
+  if (avgGain < avgLoss) {
+    const rs = avgGain / avgLoss;
+    return (100 * rs) / (1 + rs);
+  }
+  return 100 / (1 + avgLoss / avgGain);
 }

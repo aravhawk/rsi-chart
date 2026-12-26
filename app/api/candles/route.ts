@@ -19,7 +19,7 @@ export async function GET(request: Request) {
   let before: number | null = null;
   if (beforeParam != null && beforeParam !== "") {
     before = Number(beforeParam);
-    if (!Number.isFinite(before)) {
+    if (!Number.isSafeInteger(before) || before <= 0 || before > Date.now() / 1000) {
       return NextResponse.json({ error: "That history cursor is not valid." }, { status: 400 });
     }
   }
@@ -52,9 +52,10 @@ export async function GET(request: Request) {
     if (error instanceof PriceError) {
       return NextResponse.json({ error: error.message }, { status: error.status });
     }
-    const message = error instanceof Error ? error.message : "Price data is unavailable right now.";
-    const status = /listing directory/i.test(message) ? 503 : 502;
     console.error(error);
-    return NextResponse.json({ error: message }, { status });
+    if (error instanceof Error && /listing directory/i.test(error.message)) {
+      return NextResponse.json({ error: "The US listing directory is unavailable right now." }, { status: 503 });
+    }
+    return NextResponse.json({ error: "Price data is unavailable right now." }, { status: 502 });
   }
 }

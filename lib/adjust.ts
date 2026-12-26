@@ -8,15 +8,12 @@ import type { Candle, Split } from "./types";
  */
 export function ensureSplitAdjusted(candles: readonly Candle[], splits: readonly Split[]): Candle[] {
   if (candles.length < 2 || splits.length === 0) return candles.slice();
-  const ordered = splits
+  const desc = splits
     .filter((split) => split.numerator > 0 && split.denominator > 0 && split.numerator !== split.denominator)
-    .sort((a, b) => a.time - b.time);
-  if (ordered.length === 0) return candles.slice();
+    .filter((split) => splitLooksUnadjusted(candles, split))
+    .sort((a, b) => b.time - a.time);
+  if (desc.length === 0) return candles.slice();
 
-  const unadjusted = ordered.some((split) => splitLooksUnadjusted(candles, split));
-  if (!unadjusted) return candles.slice();
-
-  const desc = [...ordered].sort((a, b) => b.time - a.time);
   let factor = 1;
   let splitIndex = 0;
   const out = new Array<Candle>(candles.length);
@@ -45,7 +42,8 @@ function splitLooksUnadjusted(candles: readonly Candle[], split: Split): boolean
   const ratio = split.numerator / split.denominator;
   const jump = before.close / after.close;
   const slack = 0.15;
-  return jump > ratio * (1 - slack) && jump < ratio * (1 + slack);
+  // For small splits the tolerance also includes a completely flat close.
+  return Math.abs(jump - ratio) < Math.min(ratio * slack, Math.abs(jump - 1));
 }
 
 function scaleCandle(bar: Candle, factor: number): Candle {

@@ -132,8 +132,16 @@ function addRow(
   row: { symbol: string; name: string; exchange: string; etf: boolean; test: boolean },
 ): void {
   if (!/^[A-Z0-9.$]+$/.test(row.symbol)) return;
-  const aliases = symbolAliases(row.symbol);
-  if (aliases.some((alias) => directory.byAlias.has(alias) || directory.rejected.has(alias))) return;
+  // A preferred-share alias can also be another stock's ticker. Official
+  // spellings and their Yahoo equivalents take precedence in either order.
+  const yahooSymbol = toYahooSymbol(row.symbol);
+  const aliases = yahooSymbol === row.symbol ? [row.symbol] : symbolAliases(row.symbol).filter((alias) =>
+    alias === row.symbol || alias === yahooSymbol || (!directory.byAlias.has(alias) && !directory.rejected.has(alias)),
+  );
+  for (const alias of aliases) {
+    directory.byAlias.delete(alias);
+    directory.rejected.delete(alias);
+  }
 
   if (row.test) {
     const message = `${row.symbol} is a test symbol in the exchange directory, not a listed stock or ETF.`;
@@ -150,7 +158,7 @@ function addRow(
 
   const listing: Listing = {
     symbol: row.symbol,
-    yahooSymbol: toYahooSymbol(row.symbol),
+    yahooSymbol,
     name: row.name,
     exchange: row.exchange,
     kind: (row.etf ? "etf" : "stock") satisfies ListingKind,

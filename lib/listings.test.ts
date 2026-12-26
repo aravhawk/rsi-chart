@@ -105,4 +105,26 @@ describe("listing directory", () => {
     expect(lookupSymbol(directory, "AB")).toMatchObject({ ok: true });
     expect(rejectionKind("AdvisorShares Dorsey Wright ADR ETF", true)).toBeNull();
   });
+
+  it.each([true, false])("prefers official symbols over preferred-share aliases (preferred first: %s)", (first) => {
+    const preferred = "ABC$D|ABC Preferred|N|ABC$D|N|100|N|ABC$D";
+    const stock = "ABCD|ABCD Common Stock|N|ABCD|N|100|N|ABCD";
+    const rows = first ? [preferred, stock] : [stock, preferred];
+    const directory = parseDirectory("", rows.join("\n"));
+    expect(lookupSymbol(directory, "ABCD")).toMatchObject({ listing: { symbol: "ABCD" } });
+    expect(lookupSymbol(directory, "ABC-PD")).toMatchObject({ listing: { symbol: "ABC$D" } });
+  });
+
+  it("keeps the class share and its Yahoo spelling together", () => {
+    const rows = ["ABC$D|ABC Preferred|N|ABC$D|N|100|N|ABC$D", "ABC.D|ABC Class D|N|ABC.D|N|100|N|ABC.D"];
+    const directory = parseDirectory("", rows.join("\n"));
+    for (const symbol of ["ABC.D", "ABC-D"]) {
+      expect(lookupSymbol(directory, symbol)).toMatchObject({ listing: { symbol: "ABC.D", yahooSymbol: "ABC-D" } });
+    }
+  });
+
+  it("does not let an alias bypass an official rejection", () => {
+    const directory = parseDirectory("", "ABC$D|ABC Preferred|N|ABC$D|N|100|N|ABC$D\nABCD|ABCD Warrant|N|ABCD|N|100|N|ABCD");
+    expect(lookupSymbol(directory, "ABCD")).toMatchObject({ ok: false, message: expect.stringMatching(/warrant/) });
+  });
 });
