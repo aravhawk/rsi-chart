@@ -2,6 +2,23 @@ import { expect, it, vi } from "vitest";
 import { refreshCandles } from "./aggregate";
 import { loadCandles } from "./yahoo";
 
+function bar(time: number, close = 10) {
+  return { time, open: 10, high: 12, low: 9, close, session: "regular" as const };
+}
+
+it("reuses unchanged history but applies a session correction even when prices match", () => {
+  const current = [bar(60), bar(120)];
+  expect(refreshCandles(current, [bar(120)])).toBe(current);
+  const corrected = { ...bar(120), session: "post" as const };
+  expect(refreshCandles(current, [corrected])).toEqual([bar(60), corrected]);
+});
+
+it("backfills gaps and keeps bars missing from a sparse refresh", () => {
+  const current = [bar(60), bar(180), bar(240)];
+  const updated = refreshCandles(current, [bar(120), bar(240, 11), bar(300)]);
+  expect(updated).toEqual([bar(60), bar(120), bar(180), bar(240, 11), bar(300)]);
+});
+
 it("keeps both extremes as trailing trades change over the same partial candle", async () => {
   const time = Date.parse("2026-12-17T17:29Z") / 1000;
   const listing = { symbol: "SPY", yahooSymbol: "SPY", exchange: "NYSE", name: "SPY", kind: "etf" } as const;
