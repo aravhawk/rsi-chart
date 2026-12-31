@@ -27,7 +27,7 @@ I built Field after TradingView stopped me at a sign-in wall in a Tesla browser,
 
 ## Run it locally
 
-Use Node.js 26 and pnpm 11.29.1 (pinned in `package.json`). There are no environment variables or API keys.
+Use Node.js 26 and pnpm 11.29.2 (pinned in `package.json`). There are no environment variables or API keys.
 
 ```bash
 pnpm install --frozen-lockfile
