@@ -1,3 +1,7 @@
+overrides:
+  # GHSA-58cg-cf7x-xrp8: minimatch 11.x <11.0.33 quadratic glob compile (via eslint,
+  # typescript-eslint and shadcn > ts-morph). The 3.x copies are unaffected.
+  'minimatch@>=11.0.0 <11.0.33': 11.0.33
 # next 16.5.2 (security release of 2026-12-15) is newer than pnpm's one-day
 # minimumReleaseAge. Exempt exactly these versions so frozen installs pass.
 minimumReleaseAgeExclude:
@@ -14,3 +18,5 @@ minimumReleaseAgeExclude:
   - eslint-config-next@16.5.2
   # GHSA-w2gv-c366-p9rx security release
   - systeminformation@5.33.37
+  - '@isaacs/nonrecursive-glob-match@1.1.15'
+  - minimatch@11.0.33
